@@ -1,0 +1,1 @@
+rc=124 seconds=5402 task=A5 budget=1500 quant=IQ2_XXS

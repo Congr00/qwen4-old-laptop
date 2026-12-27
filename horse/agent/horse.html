@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three.js — Realistic 3D Horse</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1220; }
+  #app { position: fixed; inset: 0; }
+  #hud {
+    position: fixed; left: 16px; bottom: 16px; z-index: 10;
+    color: #e8eef7; font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: rgba(10, 16, 30, 0.55); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(6px);
+    user-select: none;
+  }
+  #hud b { font-weight: 600; }
+  #hud .row { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+  #hud button {
+    font: inherit; color: #e8eef7; background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.18); border-radius: 6px;
+    padding: 4px 10px; cursor: pointer;
+  }
+  #hud button:hover { background: rgba(255,255,255,0.16); }
+  #err {
+    position: fixed; inset: 0; display: none; place-items: center;
+    color: #ffbdbd; font: 14px system-ui; text-align: center; padding: 24px;
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="hud">
+  <b>3D Horse</b> — procedural model, galloping in place
+  <div class="row">
+    <label><input type="checkbox" id="animChk" checked> Animate</label>
+    <button id="camBtn">Reset camera</button>
+  </div>
+  <div>Drag: orbit &nbsp;•&nbsp; Wheel: zoom &nbsp;•&nbsp; Right-drag: pan</div>
+</div>
+<div id="err"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------------------------------------------------------------------------
+// Renderer / scene / camera
+// ---------------------------------------------------------------------------
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9db8d6);
+scene.fog = new THREE.Fog(0x9db8d6, 22, 60);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+const CAM_HOME = new THREE.Vector3(3.6, 1.7, 4.2);
+camera.position.copy(CAM_HOME);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 1.2;
+controls.maxDistance = 25;
+controls.maxPolarAngle = Math.PI * 0.495; // keep camera above ground
+controls.update();
+
+// ---------------------------------------------------------------------------
+// Lights
+// ---------------------------------------------------------------------------
+const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x3a4a2a, 0.9);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xfff2df, 2.4);
+sun.position.set(6, 9, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -6;
+sun.shadow.camera.right = 6;
+sun.shadow.camera.top = 6;
+sun.shadow.camera.bottom = -6;
+sun.shadow.camera.near = 1;
+sun.shadow.camera.far = 25;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun);
+
+const rim = new THREE.DirectionalLight(0x8fb4ff, 0.5);
+rim.position.set(-5, 3, -6);
+scene.add(rim);
+
+// ---------------------------------------------------------------------------
+// Ground
+// ---------------------------------------------------------------------------
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(30, 64),
+  new THREE.MeshStandardMaterial({ color: 0x5e7a44, roughness: 1.0, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Sparse grass tufts for scale cues (cheap cones, deterministic positions)
+{
+  const tuftGeo = new THREE.ConeGeometry(0.05, 0.22, 5);
+  const tuftMat = new THREE.MeshStandardMaterial({ color: 0x4d6b38, roughness: 1 });
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 140; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 1.5 + rnd() * 14;
+    const t = new THREE.Mesh(tuftGeo, tuftMat);
+    t.position.set(Math.cos(a) * r, 0.11, Math.sin(a) * r);
+    t.rotation.set((rnd() - 0.5) * 0.4, rnd() * Math.PI, (rnd() - 0.5) * 0.4);
+    t.scale.setScalar(0.6 + rnd() * 1.4);
+    scene.add(t);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Procedural coat texture (canvas) — subtle fur mottling + faint stripes
+// ---------------------------------------------------------------------------
+function makeCoatTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#6b4a2f'; // base bay-brown
+  g.fillRect(0, 0, 512, 512);
+
+  // mottled noise blobs
+  let seed = 12345;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * 512, y = rnd() * 512, r = 1 + rnd() * 5;
+    const v = rnd();
+    g.fillStyle = v < 0.5
+      ? `rgba(46, 30, 18, ${0.05 + rnd() * 0.10})`
+      : `rgba(148, 106, 66, ${0.04 + rnd() * 0.08})`;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  // faint horizontal streaks (hair direction)
+  g.globalAlpha = 0.05;
+  for (let y = 0; y < 512; y += 3) {
+    g.strokeStyle = rnd() < 0.5 ? '#2c1d11' : '#96714a';
+    g.beginPath();
+    g.moveTo(0, y + rnd() * 2);
+    g.lineTo(512, y + rnd() * 2);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+const coatTex = makeCoatTexture();
+const coatMat  = new THREE.MeshStandardMaterial({ map: coatTex, color: 0xffffff, roughness: 0.62, metalness: 0.02 });
+const maneMat  = new THREE.MeshStandardMaterial({ color: 0x241709, roughness: 0.85, metalness: 0.0 });
+const hoofMat  = new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 0.35, metalness: 0.15 });
+const eyeMat   = new THREE.MeshStandardMaterial({ color: 0x0d0a07, roughness: 0.12, metalness: 0.3 });
+const noseMat  = new THREE.MeshStandardMaterial({ color: 0x1c130c, roughness: 0.5 });
+
+// ---------------------------------------------------------------------------
+// Horse — built facing +X, ground at y = 0, ~1.6 m to the withers
+// ---------------------------------------------------------------------------
+const horse = new THREE.Group();
+scene.add(horse);
+
+const body = new THREE.Group();        // everything above the legs
+horse.add(body);
+
+function capsule(r, len, mat) {
+  const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 20), mat);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+function sphere(r, mat, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 28, 22), mat);
+  m.scale.set(sx, sy, sz);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+// --- torso -----------------------------------------------------------------
+const torso = capsule(0.40, 1.15, coatMat);
+torso.rotation.z = Math.PI / 2;                 // capsule axis -> X
+torso.position.set(-0.08, 1.08, 0);
+body.add(torso);
+
+const chest = sphere(0.44, coatMat, 1.0, 1.05, 0.92);
+chest.position.set(0.60, 1.06, 0);
+body.add(chest);
+
+const rump = sphere(0.40, coatMat, 1.0, 0.98, 0.90);
+rump.position.set(-0.88, 1.10, 0);
+body.add(rump);
+
+const withers = sphere(0.20, coatMat, 1.2, 0.9, 0.8);
+withers.position.set(0.42, 1.34, 0);
+body.add(withers);
+
+const belly = sphere(0.36, coatMat, 1.1, 0.85, 0.95);
+belly.position.set(-0.10, 0.86, 0);
+body.add(belly);
+
+// --- neck (pivot at shoulder) ----------------------------------------------
+const neck = new THREE.Group();
+neck.position.set(0.52, 1.24, 0);
+body.add(neck);
+
+const NECK_DIR = new THREE.Vector3(0.50, 0.47, 0).normalize(); // up-forward
+const neckLower = capsule(0.195, 0.30, coatMat);
+neckLower.position.copy(NECK_DIR).multiplyScalar(0.26);
+neckLower.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), NECK_DIR);
+neck.add(neckLower);
+
+const neckUpper = capsule(0.145, 0.30, coatMat);
+neckUpper.position.copy(NECK_DIR).multiplyScalar(0.58);
+neckUpper.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), NECK_DIR);
+neck.add(neckUpper);
+
+// --- head (pivot at top of neck) -------------------------------------------
+const head = new THREE.Group();
+head.position.copy(NECK_DIR).multiplyScalar(0.80);
+neck.add(head);
+
+const skull = sphere(0.155, coatMat, 1.15, 1.0, 0.85);
+skull.position.set(0.05, 0.04, 0);
+head.add(skull);
+
+const muzzle = capsule(0.088, 0.17, coatMat);
+muzzle.position.set(0.21, -0.045, 0);
+muzzle.rotation.z = -0.95;                       // tilt forward/down
+head.add(muzzle);
+
+const jaw = sphere(0.095, coatMat, 1.0, 0.9, 0.8);
+jaw.position.set(0.13, -0.075, 0);
+head.add(jaw);
+
+// ears
+function ear(side) {
+  const e = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.17, 10), coatMat);
+  e.castShadow = true;
+  e.position.set(-0.02, 0.185, side * 0.065);
+  e.rotation.z = 0.18;                            // lean back a touch
+  e.rotation.x = side * 0.14;                     // splay outward
+  return e;
+}
+head.add(ear(1), ear(-1));
+
+// eyes
+function eye(side) {
+  const e = sphere(0.028, eyeMat);
+  e.position.set(0.115, 0.065, side * 0.117);
+  return e;
+}
+head.add(eye(1), eye(-1));
+
+// nostrils
+function nostril(side) {
+  const n = sphere(0.018, noseMat, 1, 1.4, 1);
+  n.position.set(0.305, -0.095, side * 0.042);
+  return n;
+}
+head.add(nostril(1), nostril(-1));
+
+// --- mane (crest tube + forelock) ------------------------------------------
+{
+  const crest = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.06, -0.10, 0),
+    new THREE.Vector3( 0.02,  0.06, 0),
+    new THREE.Vector3( 0.13,  0.20, 0),
+    new THREE.Vector3( 0.26,  0.33, 0),
+    new THREE.Vector3( 0.40,  0.43, 0),
+  ]);
+  const mane = new THREE.Mesh(new THREE.TubeGeometry(crest, 24, 0.065, 10), maneMat);
+  mane.scale.z = 0.60;                            // flatten into a strip
+  mane.castShadow = true;
+  neck.add(mane);
+
+  // forelock: a small tuft hanging from the top of the forehead between the
+  // ears, down over the face (kept short so head rotation can't fling it out)
+  const forelock = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.00, 0.20, 0),
+    new THREE.Vector3(0.10, 0.12, 0),
+    new THREE.Vector3(0.18, 0.02, 0),
+  ]);
+  const fl = new THREE.Mesh(new THREE.TubeGeometry(forelock, 10, 0.032, 8), maneMat);
+  fl.castShadow = true;
+  head.add(fl); // attached to head so it rides the head motion
+}
+
+// --- tail (pivot at croup) --------------------------------------------------
+const tail = new THREE.Group();
+tail.position.set(-1.05, 1.28, 0);
+body.add(tail);
+
+const tailCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3( 0.00,  0.00, 0),
+  new THREE.Vector3(-0.13, -0.17, 0),
+  new THREE.Vector3(-0.21, -0.38, 0),
+  new THREE.Vector3(-0.25, -0.58, 0),
+  new THREE.Vector3(-0.24, -0.74, 0),
+]);
+const tailMesh = new THREE.Mesh(new THREE.TubeGeometry(tailCurve, 26, 0.045, 10), maneMat);
+tailMesh.castShadow = true;
+tail.add(tailMesh);
+
+// plume (bushy tail tip) — kept clear of the ground even with body bob/sway
+const plume = sphere(0.15, maneMat, 0.85, 1.3, 0.5);
+plume.position.set(-0.24, -0.82, 0);
+tail.add(plume);
+
+// ---------------------------------------------------------------------------
+// Legs — hierarchical: shoulder -> upper -> knee -> cannon -> hoof
+// ---------------------------------------------------------------------------
+// Builds one leg as a chain: hip -> knee -> hock -> hoof.
+// The chain's total depth (hip to hoof bottom) is measured from the geometry
+// itself so the hoof always lands exactly on y = 0, regardless of proportions.
+function makeLeg(upperR, cannonR, lenUpper, lenCannon, x, z, phase, hipY) {
+  const HOOF_H = 0.14;
+  const hip = new THREE.Group();                 // rotation pivot (gallop)
+  hip.position.set(x, hipY, z);
+  horse.add(hip);
+
+  const upper = capsule(upperR, lenUpper, coatMat);
+  upper.position.y = -lenUpper / 2;
+  hip.add(upper);
+
+  const knee = new THREE.Group();
+  knee.position.y = -lenUpper;
+  hip.add(knee);
+
+  const kneeBall = sphere(upperR * 0.95, coatMat);
+  knee.add(kneeBall);
+
+  const cannon = capsule(cannonR, lenCannon, coatMat);
+  cannon.position.y = -lenCannon / 2;
+  knee.add(cannon);
+
+  const hock = new THREE.Group();                // hind legs bend here instead of a knee
+  hock.position.y = -lenCannon;
+  knee.add(hock);
+
+  const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, HOOF_H, 14), hoofMat);
+  hoof.castShadow = true;
+  hoof.receiveShadow = true;
+  hoof.position.y = -HOOF_H / 2;
+  hock.add(hoof);
+
+  // depth from hip to sole = upper + cannon + hoof height (joints overlap, so this is exact)
+  const depth = lenUpper + lenCannon + HOOF_H;
+  hip.position.y = depth;
+
+  return { hip, knee, hock, phase };
+}
+
+const LEG_LEN_UPPER = 0.42;
+const LEG_LEN_CANNON = 0.34;
+// Front legs attach further forward, hind legs under the croup.
+const legs = [
+  makeLeg(0.085, 0.052, LEG_LEN_UPPER, LEG_LEN_CANNON,  0.55,  0.17, 0.00, 0.90), // FL
+  makeLeg(0.085, 0.052, LEG_LEN_UPPER, LEG_LEN_CANNON,  0.55, -0.17, 0.50, 0.90), // FR
+  makeLeg(0.115, 0.058, LEG_LEN_UPPER, LEG_LEN_CANNON, -0.80,  0.17, 0.50, 0.90), // HL
+  makeLeg(0.115, 0.058, LEG_LEN_UPPER, LEG_LEN_CANNON, -0.80, -0.17, 0.00, 0.90), // HR
+];
+
+// ---------------------------------------------------------------------------
+// Animation — gallop in place + idle sway
+// ---------------------------------------------------------------------------
+const animChk = document.getElementById('animChk');
+const clock = new THREE.Clock();
+let gallopT = 0;
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (animChk.checked) gallopT += dt * 2.4;      // stride rate
+  const t = gallopT;
+
+  // body bob & pitch (gallop suspension)
+  body.position.y = Math.abs(Math.sin(t)) * 0.045 - 0.02;
+  body.rotation.z = Math.sin(t * 2) * 0.02;
+
+  // head: nodding + slight yaw scan
+  head.rotation.z = -0.35 + Math.sin(t) * 0.06;
+  head.rotation.y = Math.sin(t * 0.5) * 0.08;
+
+  // neck counter-rotate to keep head level
+  neck.rotation.z = -Math.sin(t) * 0.05;
+
+  // tail swish
+  tail.rotation.x = Math.sin(t * 1.5) * 0.22;
+  tail.rotation.z = Math.sin(t * 0.7) * 0.10;
+
+  // legs: transverse gallop phase offsets. Swings live in the sagittal plane
+  // (horse faces +X), so rotate about Z: positive lifts the foot forward/up.
+  for (const L of legs) {
+    const p = t + L.phase * Math.PI;
+    L.hip.rotation.z  = Math.sin(p) * 0.42;
+    L.knee.rotation.z = (1 - Math.cos(p)) * 0.40 + 0.05;   // folds as the leg lifts
+    L.hock.rotation.z = (1 - Math.cos(p - 0.7)) * 0.35 - 0.05;
+  }
+
+  // gentle breathing on chest
+  const b = 1 + Math.sin(clock.elapsedTime * 1.6) * 0.012;
+  chest.scale.set(1.0 * b, 1.05, 0.92 * b);
+
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+// ---------------------------------------------------------------------------
+// UI + resize
+// ---------------------------------------------------------------------------
+document.getElementById('camBtn').addEventListener('click', () => {
+  camera.position.copy(CAM_HOME);
+  controls.target.set(0, 1.0, 0);
+  controls.update();
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>

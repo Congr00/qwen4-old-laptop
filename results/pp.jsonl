@@ -1,0 +1,2 @@
+{"label": "cpu12", "quant": "IQ2_XXS", "bin": "build-cpu", "flags": "-c 8192 -t 12 --spec-type draft-mtp --spec-draft-n-max 1", "pn": 998, "pp": 31.0, "tg": 8.4, "temp": 87.0, "ts": "2026-12-24 11:38:35"}
+{"label": "cuda64", "quant": "IQ2_XXS", "bin": "build-cuda", "flags": "-c 4096 -t 6 -ngl 30 -ncmoe 99 -ub 64 -lm mmap --spec-type draft-mtp --spec-draft-n-max 1", "pn": 998, "pp": 25.2, "tg": 8.89, "temp": 80.0, "ts": "2026-12-24 11:39:29"}
