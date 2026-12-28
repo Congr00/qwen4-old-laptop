@@ -1,0 +1,74 @@
+[
+ {
+  "round": "round 1",
+  "map": 1,
+  "thinking": false,
+  "floor": 1,
+  "answers": 201,
+  "ended_at_wall": 183
+ },
+ {
+  "round": "round 1",
+  "map": 2,
+  "thinking": false,
+  "floor": 1,
+  "answers": 196,
+  "ended_at_wall": 173
+ },
+ {
+  "round": "round 1",
+  "map": 3,
+  "thinking": false,
+  "floor": 2,
+  "answers": 202,
+  "ended_at_wall": 149
+ },
+ {
+  "round": "second chance",
+  "map": 3,
+  "thinking": true,
+  "floor": 3,
+  "answers": 107,
+  "ended_at_wall": 58
+ },
+ {
+  "round": "second chance",
+  "map": 1,
+  "thinking": true,
+  "floor": 3,
+  "answers": 55,
+  "ended_at_wall": 18
+ },
+ {
+  "round": "round 2, improved game",
+  "map": 1,
+  "thinking": false,
+  "floor": 1,
+  "answers": 206,
+  "ended_at_wall": 189
+ },
+ {
+  "round": "round 2, improved game",
+  "map": 2,
+  "thinking": false,
+  "floor": 1,
+  "answers": 196,
+  "ended_at_wall": 162
+ },
+ {
+  "round": "round 2, improved game",
+  "map": 3,
+  "thinking": false,
+  "floor": 3,
+  "answers": 208,
+  "ended_at_wall": 144
+ },
+ {
+  "round": "round 2, improved game",
+  "map": 3,
+  "thinking": true,
+  "floor": 2,
+  "answers": 108,
+  "ended_at_wall": 65
+ }
+]

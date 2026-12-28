@@ -51,9 +51,29 @@ Open `game/laptop-only/index.html` in a browser. No server or internet needed.
 - `game/new-art` is a bonus and **not laptop-only**: Qwen 4 ordered 12 pictures from FLUX.3 klein running on a desktop RTX 4070 Ti and wired them in (85 minutes). The orders are in `game/pictures/orders.jsonl`.
 - A very simple bot wins 3 of 12 games.
 
+## Can it play its own game?
+
+Qwen 4 got a text map of everything it had seen, its health and the monsters in sight. One game per row.
+
+| Round | Map | Reached | Answers that ended at a wall |
+|---|---|---|---|
+| round 1 | 1 | floor 1 of 5 | 183 of 201 |
+| round 1 | 2 | floor 1 of 5 | 173 of 196 |
+| round 1 | 3 | floor 2 of 5 | 149 of 202 |
+| second chance, thinking | 3 | floor 3 of 5 | 58 of 107 |
+| second chance, thinking | 1 | floor 3 of 5 | 18 of 55 |
+| round 2, improved game | 1 | floor 1 of 5 | 189 of 206 |
+| round 2, improved game | 2 | floor 1 of 5 | 162 of 196 |
+| round 2, improved game | 3 | floor 3 of 5 | 144 of 208 |
+| round 2, improved game, thinking | 3 | floor 2 of 5 | 65 of 108 |
+
+Quick games: no thinking, memory of the last 4 answers, 40 minutes. Thinking games: up to 800 tokens of thinking, the whole game in memory, up to 3 hours. So three things changed at once.
+
+Then it reviewed the game (`game/improved/REVIEW.md`, 6/10) and carried out its own four fixes: a minimap, healing shrines, a message for a wasted potion, and a warning and health bar for the king. All 42 checks still pass. A simple bot that sees the whole map won 23 of 150 games before and 49 of 150 after (`game/play/bot.js`). The model itself did not get better at playing.
+
 ## Folders
 
-`speed/` tuning and measuring scripts · `results/` raw measurements · `agent/` agent runner, prompts, check results · `horse/` both 3D horses · `game/` both versions, plan and checks, pictures
+`speed/` tuning and measuring scripts · `results/` raw measurements · `agent/` agent runner, prompts, check results · `horse/` both 3D horses · `game/` all three versions, plan and checks, pictures, `game/play/` the player and the bot
 
 Paths in the scripts are from the test machine; expect to edit them. Full agent logs are not included.
 
